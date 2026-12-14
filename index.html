@@ -73,9 +73,35 @@
   .note { font-size: 12px; line-height: 1.55; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; margin-top: 20px; }
   .note a { color: var(--accent); }
 
+  .controls { margin: 0 0 20px; padding: 13px 14px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,0.035); }
+  .controls-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .controls-title { font-size: 13px; font-weight: 600; }
+  .readout-head { margin-top: 8px; }
+  .ctl-hint { margin: 6px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+  .ctl-hint code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: #cfe3ff; }
+  .ctl { margin: 10px 0 0; }
+  .ctl-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .ctl-label { font-size: 12px; color: var(--muted); }
+  .ctl-val { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0; background: transparent; touch-action: pan-y; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: rgba(255,255,255,0.18); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; margin-top: -8px; border: 0; border-radius: 50%; background: #e8ecf5; box-shadow: 0 1px 5px rgba(0,0,0,0.6); }
+  input[type="range"]::-moz-range-track { height: 4px; border-radius: 999px; background: rgba(255,255,255,0.18); }
+  input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #e8ecf5; }
+  #vals { margin-top: 8px; }
+  .bar-actions { display: flex; align-items: center; gap: 10px; }
+  .ghost { border: 1px solid var(--line); background: rgba(10,13,19,0.7); color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; }
+  .ghost:hover { color: var(--text); border-color: rgba(255,255,255,0.3); }
+  body.no-panel .panel { display: none; }
+
   body.clean .bar, body.clean .panel { display: none; }
   @media (max-width: 860px) {
     .panel { width: 100vw; top: auto; height: 52vh; padding-top: 20px; border-left: 0; border-top: 1px solid var(--line); }
+    .bar { padding: 10px 12px; }
+    .brand { display: none; }
+    .seg { padding: 7px 13px; white-space: nowrap; }
+    .ghost { padding: 7px 12px; white-space: nowrap; }
+    body:not(.no-panel) .badge { display: none; }
   }
 </style>
 </head>
@@ -84,9 +110,12 @@
 
 <header class="bar">
   <div class="brand">three.js render starter</div>
-  <div class="toggle" role="group" aria-label="Render mode">
-    <button class="seg" id="btn-plain" type="button">Plain</button>
-    <button class="seg" id="btn-full" type="button">Full stack</button>
+  <div class="bar-actions">
+    <div class="toggle" role="group" aria-label="Render mode">
+      <button class="seg" id="btn-plain" type="button">Plain</button>
+      <button class="seg" id="btn-full" type="button">Full stack</button>
+    </div>
+    <button class="ghost" id="btn-panel" type="button">Hide panel</button>
   </div>
 </header>
 
@@ -95,6 +124,21 @@
 <section class="panel" id="panel">
   <h1>Five lines that change the render</h1>
   <p class="sub">One scene, one camera, one set of meshes. The toggle only changes the renderer setup and the post chain. Press <b>Space</b> to switch.</p>
+
+  <div class="controls" id="controls">
+    <div class="controls-head">
+      <span class="controls-title">Live controls</span>
+      <button class="copy" type="button" id="btn-reset">Reset</button>
+    </div>
+    <p class="ctl-hint">Drag and watch the render. Bloom and exposure apply in <b>Full stack</b>.</p>
+    <div id="sliders"></div>
+    <div class="controls-head readout-head">
+      <span class="controls-title">Values</span>
+      <button class="copy" type="button" id="btn-copy-vals">Copy values</button>
+    </div>
+    <pre id="vals"></pre>
+    <p class="ctl-hint">From the console: <code>RS.set('strength', 0.8)</code>, <code>RS.get()</code>, <code>RS.freeze(true)</code> to hold the scene still while you compare.</p>
+  </div>
 
   <div class="step">
     <div class="step-head">
@@ -300,6 +344,173 @@ composer.addPass(new OutputPass());
 const grainPass = new ShaderPass(grain);
 composer.addPass(grainPass);
 
+// ---------------------------------------------------------------- live controls
+const heroMat = knot.material;
+
+const DEFAULTS = {
+  strength: 0.45,
+  radius: 0.35,
+  threshold: 1.0,
+  exposure: 1.0,
+  roughness: 0.24,
+  metalness: 0.95,
+  softness: 0
+};
+const state = Object.assign({}, DEFAULTS);
+let frozen = false;
+let frozenTime = 0;
+
+const SLIDERS = [
+  { key: 'strength', label: 'Bloom strength', min: 0, max: 2, step: 0.01 },
+  { key: 'radius', label: 'Bloom radius', min: 0, max: 1.5, step: 0.01 },
+  { key: 'threshold', label: 'Bloom threshold', min: 0, max: 2, step: 0.01 },
+  { key: 'exposure', label: 'Tone mapping exposure', min: 0.2, max: 3, step: 0.01 },
+  { key: 'roughness', label: 'Metal roughness', min: 0, max: 1, step: 0.01 },
+  { key: 'metalness', label: 'Metal metalness', min: 0, max: 1, step: 0.01 },
+  { key: 'softness', label: 'Shadow softness', min: 0, max: 1, step: 0.01 }
+];
+
+// Shadow softness with PCFSoftShadowMap works by lowering the shadow map size:
+// a smaller map gives wider filter taps, so the edge blur is real, not cosmetic.
+const SHADOW_SIZES = [1024, 768, 512, 384, 256, 192, 128];
+
+const valsEl = document.getElementById('vals');
+const slidersEl = document.getElementById('sliders');
+const snippet1 = document.getElementById('s1');
+const snippet4 = document.getElementById('s4');
+const inputs = {};
+const fixed = (n) => Number(n).toFixed(2);
+
+function shadowSize(v) {
+  return SHADOW_SIZES[Math.round(v * (SHADOW_SIZES.length - 1))];
+}
+
+function applySoftness(v) {
+  const size = shadowSize(v);
+  const sh = keyLight.shadow;
+  if (sh.mapSize.x !== size) {
+    sh.mapSize.set(size, size);
+    if (sh.map) {
+      sh.map.dispose();
+      sh.map = null;
+    }
+  }
+}
+
+function readout() {
+  return [
+    'bloomPass.strength = ' + fixed(state.strength) + ';',
+    'bloomPass.radius = ' + fixed(state.radius) + ';',
+    'bloomPass.threshold = ' + fixed(state.threshold) + ';',
+    'renderer.toneMappingExposure = ' + fixed(state.exposure) + ';',
+    'material.roughness = ' + fixed(state.roughness) + ';',
+    'material.metalness = ' + fixed(state.metalness) + ';',
+    'keyLight.shadow.mapSize.set(' + shadowSize(state.softness) + ', ' + shadowSize(state.softness) + '); // softness ' + fixed(state.softness)
+  ].join('\n');
+}
+
+function syncSnippets() {
+  snippet1.textContent = `renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = ${fixed(state.exposure)};`;
+  snippet4.textContent = `const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), ${fixed(state.strength)}, ${fixed(state.radius)}, ${fixed(state.threshold)}));
+composer.addPass(new OutputPass());`;
+}
+
+function apply(key, value) {
+  state[key] = value;
+  if (key === 'strength') bloomPass.strength = value;
+  else if (key === 'radius') bloomPass.radius = value;
+  else if (key === 'threshold') bloomPass.threshold = value;
+  else if (key === 'exposure') renderer.toneMappingExposure = value;
+  else if (key === 'roughness') heroMat.roughness = value;
+  else if (key === 'metalness') heroMat.metalness = value;
+  else if (key === 'softness') applySoftness(value);
+  const input = inputs[key];
+  if (input) input.value = value;
+  const out = document.getElementById('out-' + key);
+  if (out) out.textContent = fixed(value);
+  valsEl.textContent = readout();
+  syncSnippets();
+  if (frozen) renderFrame();
+}
+
+SLIDERS.forEach((cfg) => {
+  const wrap = document.createElement('div');
+  wrap.className = 'ctl';
+  const row = document.createElement('div');
+  row.className = 'ctl-row';
+  const label = document.createElement('label');
+  label.className = 'ctl-label';
+  label.htmlFor = 'r-' + cfg.key;
+  label.textContent = cfg.label;
+  const out = document.createElement('span');
+  out.className = 'ctl-val';
+  out.id = 'out-' + cfg.key;
+  out.textContent = fixed(state[cfg.key]);
+  row.append(label, out);
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.id = 'r-' + cfg.key;
+  input.min = cfg.min;
+  input.max = cfg.max;
+  input.step = cfg.step;
+  input.value = state[cfg.key];
+  input.setAttribute('aria-label', cfg.label);
+  input.addEventListener('input', () => apply(cfg.key, parseFloat(input.value)));
+  wrap.append(row, input);
+  slidersEl.appendChild(wrap);
+  inputs[cfg.key] = input;
+});
+
+Object.keys(DEFAULTS).forEach((k) => apply(k, DEFAULTS[k]));
+
+document.getElementById('btn-reset').addEventListener('click', (e) => {
+  Object.keys(DEFAULTS).forEach((k) => apply(k, DEFAULTS[k]));
+  const btn = e.currentTarget;
+  btn.textContent = 'Reset done';
+  setTimeout(() => (btn.textContent = 'Reset'), 1200);
+});
+
+document.getElementById('btn-copy-vals').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  try {
+    await navigator.clipboard.writeText(valsEl.textContent);
+    btn.textContent = 'Copied';
+  } catch {
+    btn.textContent = 'Select it';
+  }
+  setTimeout(() => (btn.textContent = 'Copy values'), 1400);
+});
+
+const btnPanel = document.getElementById('btn-panel');
+btnPanel.addEventListener('click', () => {
+  const hidden = document.body.classList.toggle('no-panel');
+  btnPanel.textContent = hidden ? 'Show panel' : 'Hide panel';
+});
+
+window.RS = {
+  set(key, value) {
+    if (!(key in DEFAULTS)) return null;
+    apply(key, Number(value));
+    return state[key];
+  },
+  get() {
+    return Object.assign({}, state);
+  },
+  freeze(on) {
+    frozen = !!on;
+    if (frozen) {
+      frozenTime = clock.getElapsedTime();
+      renderFrame();
+    } else {
+      startLoop();
+    }
+    return frozen;
+  }
+};
+
 // ---------------------------------------------------------------- mode switch
 let fullStack = params.get('mode') !== 'plain';
 
@@ -308,7 +519,7 @@ function setMode(isFull) {
 
   // 1. tone mapping
   renderer.toneMapping = isFull ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = state.exposure;
 
   // 2. environment
   scene.environment = isFull ? envTexture : null;
@@ -329,11 +540,13 @@ function setMode(isFull) {
   badge.textContent = isFull ? 'Full stack' : 'Plain render';
   btnFull.classList.toggle('is-on', isFull);
   btnPlain.classList.toggle('is-on', !isFull);
+  if (frozen) renderFrame();
 }
 
 btnPlain.addEventListener('click', () => setMode(false));
 btnFull.addEventListener('click', () => setMode(true));
 addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') return;
   if (e.code === 'Space') {
     e.preventDefault();
     setMode(!fullStack);
@@ -341,7 +554,7 @@ addEventListener('keydown', (e) => {
 });
 
 // copy buttons
-document.querySelectorAll('.copy').forEach((btn) => {
+document.querySelectorAll('.copy[data-copy]').forEach((btn) => {
   btn.addEventListener('click', async () => {
     const text = document.getElementById(btn.dataset.copy).textContent;
     try {
@@ -358,8 +571,8 @@ document.querySelectorAll('.copy').forEach((btn) => {
 const clock = new THREE.Clock();
 const target = new THREE.Vector3(0, 1.4, 0);
 
-function animate() {
-  const t = clock.getElapsedTime();
+function renderFrame() {
+  const t = frozen ? frozenTime : clock.getElapsedTime();
   knot.rotation.y = t * 0.35;
   knot.rotation.x = Math.sin(t * 0.4) * 0.18;
   ring.rotation.z = t * 0.25;
@@ -374,7 +587,23 @@ function animate() {
   } else {
     renderer.render(scene, camera);
   }
-  requestAnimationFrame(animate);
+}
+
+let looping = false;
+
+function loop() {
+  if (frozen) {
+    looping = false;
+    return;
+  }
+  renderFrame();
+  requestAnimationFrame(loop);
+}
+
+function startLoop() {
+  if (looping) return;
+  looping = true;
+  requestAnimationFrame(loop);
 }
 
 addEventListener('resize', () => {
@@ -386,7 +615,7 @@ addEventListener('resize', () => {
 });
 
 setMode(fullStack);
-animate();
+startLoop();
 </script>
 </body>
 </html>
