@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>three.js render starter: plain vs full stack</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: rgba(14, 17, 24, 0.86);
+    --line: rgba(255, 255, 255, 0.12);
+    --text: #e8ecf5;
+    --muted: #96a0b5;
+    --accent: #6ee7ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    overflow: hidden;
+  }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 3;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px 18px;
+    background: linear-gradient(to bottom, rgba(6, 8, 12, 0.85), rgba(6, 8, 12, 0));
+    pointer-events: none;
+  }
+  .bar > * { pointer-events: auto; }
+  .brand { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .toggle { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 13, 19, 0.7); }
+  .seg {
+    appearance: none; border: 0; background: transparent; color: var(--muted);
+    font: inherit; font-size: 13px; padding: 7px 16px; border-radius: 999px; cursor: pointer;
+  }
+  .seg.is-on { background: #e8ecf5; color: #0b0d12; }
+
+  .badge {
+    position: fixed; left: 18px; bottom: 18px; z-index: 3;
+    font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text); background: rgba(10, 13, 19, 0.72);
+    border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px;
+  }
+
+  .panel {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 2;
+    width: min(430px, 100vw);
+    padding: 76px 20px 28px;
+    overflow-y: auto;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    backdrop-filter: blur(10px);
+  }
+  .panel h1 { font-size: 17px; margin: 0 0 6px; font-weight: 600; }
+  .panel .sub { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .step { margin: 0 0 16px; }
+  .step-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .step-title { font-size: 13px; font-weight: 600; }
+  .copy {
+    appearance: none; border: 1px solid var(--line); background: transparent; color: var(--muted);
+    font: inherit; font-size: 11px; padding: 3px 9px; border-radius: 6px; cursor: pointer;
+  }
+  .copy:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.3); }
+  pre {
+    margin: 0; padding: 12px 13px; overflow-x: auto;
+    background: #06080c; border: 1px solid var(--line); border-radius: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px; line-height: 1.55; color: #cfe3ff;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .note { font-size: 12px; line-height: 1.55; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; margin-top: 20px; }
+  .note a { color: var(--accent); }
+
+  body.clean .bar, body.clean .panel { display: none; }
+  @media (max-width: 860px) {
+    .panel { width: 100vw; top: auto; height: 52vh; padding-top: 20px; border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<header class="bar">
+  <div class="brand">three.js render starter</div>
+  <div class="toggle" role="group" aria-label="Render mode">
+    <button class="seg" id="btn-plain" type="button">Plain</button>
+    <button class="seg" id="btn-full" type="button">Full stack</button>
+  </div>
+</header>
+
+<div class="badge" id="badge">Full stack</div>
+
+<section class="panel" id="panel">
+  <h1>Five lines that change the render</h1>
+  <p class="sub">One scene, one camera, one set of meshes. The toggle only changes the renderer setup and the post chain. Press <b>Space</b> to switch.</p>
+
+  <div class="step">
+    <div class="step-head">
+      <span class="step-title">1. Tone mapping</span>
+      <button class="copy" type="button" data-copy="s1">Copy</button>
+    </div>
+    <pre id="s1">renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;</pre>
+  </div>
+
+  <div class="step">
+    <div class="step-head">
+      <span class="step-title">2. Environment for reflections</span>
+      <button class="copy" type="button" data-copy="s2">Copy</button>
+    </div>
+    <pre id="s2">const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;</pre>
+  </div>
+
+  <div class="step">
+    <div class="step-head">
+      <span class="step-title">3. Shadows</span>
+      <button class="copy" type="button" data-copy="s3">Copy</button>
+    </div>
+    <pre id="s3">renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+keyLight.castShadow = true;
+mesh.castShadow = mesh.receiveShadow = true;</pre>
+  </div>
+
+  <div class="step">
+    <div class="step-head">
+      <span class="step-title">4. Bloom chain</span>
+      <button class="copy" type="button" data-copy="s4">Copy</button>
+    </div>
+    <pre id="s4">const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.45, 0.35, 1.0));
+composer.addPass(new OutputPass());</pre>
+  </div>
+
+  <div class="step">
+    <div class="step-head">
+      <span class="step-title">5. Render through the composer</span>
+      <button class="copy" type="button" data-copy="s5">Copy</button>
+    </div>
+    <pre id="s5">// in the animation loop
+composer.render();
+// instead of renderer.render(scene, camera);</pre>
+  </div>
+
+  <p class="note">
+    Everything above uses the official three.js addons. Import them from the same CDN version:
+    <a href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" target="_blank" rel="noreferrer">examples/jsm</a>.
+    The emissive spheres are what bloom picks up. Metal looks flat without an environment map, so line 2 and line 1 do most of the work.
+  </p>
+</section>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('scene');
+const badge = document.getElementById('badge');
+const btnPlain = document.getElementById('btn-plain');
+const btnFull = document.getElementById('btn-full');
+
+if (params.get('ui') === '0') document.body.classList.add('clean');
+
+// ---------------------------------------------------------------- renderer
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+
+// ---------------------------------------------------------------- scene
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0d12);
+scene.fog = new THREE.Fog(0x0b0d12, 22, 62);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(6.2, 4.2, 7.4);
+camera.lookAt(0, 1.0, 0);
+
+const room = new RoomEnvironment();
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTexture = pmrem.fromScene(room, 0.04).texture;
+scene.environmentIntensity = 0.32;
+
+// lights
+const keyLight = new THREE.DirectionalLight(0xfff2e0, 1.0);
+keyLight.position.set(6, 11, 6);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.camera.near = 1;
+keyLight.shadow.camera.far = 40;
+keyLight.shadow.camera.left = -10;
+keyLight.shadow.camera.right = 10;
+keyLight.shadow.camera.top = 10;
+keyLight.shadow.camera.bottom = -10;
+keyLight.shadow.bias = -0.0004;
+scene.add(keyLight);
+
+const neonPink = new THREE.PointLight(0xff2d95, 9, 26, 2);
+neonPink.position.set(-4.2, 2.4, 3.4);
+scene.add(neonPink);
+
+const neonCyan = new THREE.PointLight(0x22d3ee, 9, 26, 2);
+neonCyan.position.set(4.4, 2.2, -3.2);
+scene.add(neonCyan);
+
+const fill = new THREE.HemisphereLight(0x8899ff, 0x101318, 0.25);
+scene.add(fill);
+
+// ground
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 80),
+  new THREE.MeshStandardMaterial({ color: 0x0a0c11, roughness: 0.85, metalness: 0.0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// hero: polished metal knot
+const knot = new THREE.Mesh(
+  new THREE.TorusKnotGeometry(1.15, 0.36, 240, 36),
+  new THREE.MeshStandardMaterial({ color: 0x93a1bb, roughness: 0.24, metalness: 0.95 })
+);
+knot.position.set(0, 1.85, 0);
+knot.castShadow = true;
+knot.receiveShadow = true;
+scene.add(knot);
+
+// neon props that bloom can grab
+const neonMaterial = (hex, strength) =>
+  new THREE.MeshStandardMaterial({ color: 0x0b0d12, emissive: hex, emissiveIntensity: strength, roughness: 0.5, metalness: 0 });
+
+const ring = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.055, 24, 220), neonMaterial(0x22d3ee, 2.0));
+ring.rotation.x = Math.PI / 2;
+ring.position.y = 0.06;
+scene.add(ring);
+
+const orbA = new THREE.Mesh(new THREE.SphereGeometry(0.42, 48, 32), neonMaterial(0xff2d95, 2.4));
+orbA.position.set(-3.6, 0.42, 2.6);
+scene.add(orbA);
+
+const orbB = new THREE.Mesh(new THREE.SphereGeometry(0.3, 40, 28), neonMaterial(0xa78bfa, 2.2));
+orbB.position.set(2.5, 0.32, -1.9);
+scene.add(orbB);
+
+// simple boxes for shadow shapes
+const boxMat = new THREE.MeshStandardMaterial({ color: 0x2b3446, roughness: 0.4, metalness: 0.55 });
+[[-3.3, 0.45, -1.9, 0.9], [3.7, 0.6, -2.7, 1.2], [-1.7, 0.3, 2.5, 0.6]].forEach(([x, y, z, s]) => {
+  const box = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), boxMat);
+  box.position.set(x, y, z);
+  box.rotation.y = x * 0.4;
+  box.castShadow = true;
+  box.receiveShadow = true;
+  scene.add(box);
+});
+
+// ---------------------------------------------------------------- post chain
+const grain = {
+  uniforms: { tDiffuse: { value: null }, amount: { value: 0.035 }, time: { value: 0 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float amount;
+    uniform float time;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      float n = rand(vUv + fract(time)) - 0.5;
+      gl_FragColor = vec4(color.rgb + n * amount, color.a);
+    }`
+};
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.35, 1.0);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+const grainPass = new ShaderPass(grain);
+composer.addPass(grainPass);
+
+// ---------------------------------------------------------------- mode switch
+let fullStack = params.get('mode') !== 'plain';
+
+function setMode(isFull) {
+  fullStack = isFull;
+
+  // 1. tone mapping
+  renderer.toneMapping = isFull ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  renderer.toneMappingExposure = 1.0;
+
+  // 2. environment
+  scene.environment = isFull ? envTexture : null;
+
+  // 3. shadows
+  renderer.shadowMap.enabled = isFull;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  keyLight.castShadow = isFull;
+  scene.traverse((obj) => {
+    if (obj.isMesh) {
+      if (obj.material) obj.material.needsUpdate = true;
+      obj.castShadow = isFull && obj !== ground && obj !== ring;
+      obj.receiveShadow = isFull;
+    }
+  });
+
+  // 4 + 5 are handled in the loop below
+  badge.textContent = isFull ? 'Full stack' : 'Plain render';
+  btnFull.classList.toggle('is-on', isFull);
+  btnPlain.classList.toggle('is-on', !isFull);
+}
+
+btnPlain.addEventListener('click', () => setMode(false));
+btnFull.addEventListener('click', () => setMode(true));
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    setMode(!fullStack);
+  }
+});
+
+// copy buttons
+document.querySelectorAll('.copy').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const text = document.getElementById(btn.dataset.copy).textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = 'Copied';
+    } catch {
+      btn.textContent = 'Select it';
+    }
+    setTimeout(() => (btn.textContent = 'Copy'), 1400);
+  });
+});
+
+// ---------------------------------------------------------------- loop
+const clock = new THREE.Clock();
+const target = new THREE.Vector3(0, 1.4, 0);
+
+function animate() {
+  const t = clock.getElapsedTime();
+  knot.rotation.y = t * 0.35;
+  knot.rotation.x = Math.sin(t * 0.4) * 0.18;
+  ring.rotation.z = t * 0.25;
+  orbA.position.y = 0.42 + Math.sin(t * 1.2) * 0.12;
+  orbB.position.y = 0.3 + Math.cos(t * 1.05) * 0.1;
+  camera.position.x = 6.2 + Math.sin(t * 0.18) * 0.5;
+  camera.lookAt(target);
+
+  if (fullStack) {
+    grainPass.uniforms.time.value = t;
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  bloomPass.setSize(innerWidth, innerHeight);
+});
+
+setMode(fullStack);
+animate();
+</script>
+</body>
+</html>
